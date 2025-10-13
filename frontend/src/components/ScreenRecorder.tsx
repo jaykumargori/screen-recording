@@ -20,6 +20,7 @@ const ScreenRecorder: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<string>('disconnected')
   const [lastHeartbeat, setLastHeartbeat] = useState<Date | null>(null)
+  const [turnRelayActive, setTurnRelayActive] = useState<boolean>(false)
   
   const wsRef = useRef<WebSocket | null>(null)
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null)
@@ -143,6 +144,10 @@ const ScreenRecorder: React.FC = () => {
       
       // Clean up any existing peer connection
       if (peerConnectionRef.current) {
+        // Clear keep-alive interval
+        if ((peerConnectionRef.current as any)._keepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._keepAliveInterval)
+        }
         peerConnectionRef.current.close()
         peerConnectionRef.current = null
       }
@@ -174,15 +179,39 @@ const ScreenRecorder: React.FC = () => {
       // Store the new stream
       streamRef.current = stream
       
-      // Create peer connection with network-optimized configuration
+      // Create peer connection with TURN relay servers for 3G reliability
       const peerConnection = new RTCPeerConnection({
         iceServers: [
+          // STUN servers for initial connectivity
           { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' }
+          { urls: 'stun:stun1.l.google.com:19302' },
+          
+          // FREE TURN servers from Open Relay Project (Metered.ca)
+          // These are public and free to use for testing
+          {
+            urls: [
+              'turn:a.relay.metered.ca:80',
+              'turn:a.relay.metered.ca:80?transport=tcp',
+              'turn:a.relay.metered.ca:443',
+              'turns:a.relay.metered.ca:443'
+            ],
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          },
+          // Backup TURN servers
+          {
+            urls: [
+              'turn:b.relay.metered.ca:80',
+              'turn:b.relay.metered.ca:80?transport=tcp',
+            ],
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          }
         ],
         iceCandidatePoolSize: 10,
         bundlePolicy: 'max-bundle',
-        rtcpMuxPolicy: 'require'
+        rtcpMuxPolicy: 'require',
+        iceTransportPolicy: 'all'
       })
       
       peerConnectionRef.current = peerConnection
@@ -195,6 +224,12 @@ const ScreenRecorder: React.FC = () => {
       // Handle ICE candidates
       peerConnection.onicecandidate = (event) => {
         if (event.candidate && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          // Log if it's a relay candidate (TURN)
+          if (event.candidate.candidate.includes('relay')) {
+            console.log('✅ TURN relay candidate generated - this will help with 3G connectivity')
+            setTurnRelayActive(true)
+          }
+          
           wsRef.current.send(JSON.stringify({
             type: 'ice-candidate',
             candidate: event.candidate,
@@ -223,10 +258,13 @@ const ScreenRecorder: React.FC = () => {
         }
       }
       
-      // Monitor ICE connection state
+      // Monitor ICE connection state to see if TURN is being used
       peerConnection.oniceconnectionstatechange = () => {
         console.log('ICE connection state:', peerConnection.iceConnectionState)
-        if (peerConnection.iceConnectionState === 'failed') {
+        if (peerConnection.iceConnectionState === 'connected') {
+          console.log('✅ ICE connected - TURN relay should be working')
+        } else if (peerConnection.iceConnectionState === 'failed') {
+          console.log('❌ ICE connection failed - TURN relay may not be available')
           setRecordingState(prev => ({ ...prev, error: 'ICE connection failed' }))
           // Try to reconnect or stop recording
           setTimeout(() => {
@@ -243,6 +281,38 @@ const ScreenRecorder: React.FC = () => {
       // Monitor ICE gathering state
       peerConnection.onicegatheringstatechange = () => {
         console.log('ICE gathering state:', peerConnection.iceGatheringState)
+      }
+      
+      // Create data channel for keep-alive (similar to backend)
+      let dataChannel: RTCDataChannel | null = null
+      try {
+        dataChannel = peerConnection.createDataChannel('keepalive', {
+          ordered: false,
+          maxRetransmits: 0
+        })
+        console.log('Created data channel for keep-alive')
+        
+        dataChannel.onopen = () => {
+          console.log('Data channel opened - starting keep-alive')
+          // Start keep-alive messages
+          const keepAliveInterval = setInterval(() => {
+            if (dataChannel && dataChannel.readyState === 'open') {
+              dataChannel.send(`k${Date.now()}`)
+            } else {
+              clearInterval(keepAliveInterval)
+            }
+          }, 1000) // Send keep-alive every second
+          
+          // Store interval for cleanup
+          ;(peerConnection as any)._keepAliveInterval = keepAliveInterval
+        }
+        
+        dataChannel.onerror = (error) => {
+          console.log('Data channel error:', error)
+        }
+        
+      } catch (error) {
+        console.log('Failed to create data channel:', error)
       }
       
       // Handle data channel for keepalive
@@ -453,6 +523,11 @@ const ScreenRecorder: React.FC = () => {
             <div className="connection-status">
               <span className={`connection-dot ${connectionStatus}`}></span>
               <span>WebRTC: {connectionStatus}</span>
+              {turnRelayActive && (
+                <span className="turn-relay-status" style={{ color: '#4CAF50', fontWeight: 'bold' }}>
+                  🔄 TURN Relay Active
+                </span>
+              )}
               {lastHeartbeat && (
                 <span className="heartbeat-status">
                   ♥ {Math.floor((Date.now() - lastHeartbeat.getTime()) / 1000)}s ago
