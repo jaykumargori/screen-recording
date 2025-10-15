@@ -46,22 +46,23 @@ os.makedirs("recordings", exist_ok=True)
 class WebSocketVideoWriter:
     """WebSocket-based video writer that handles MediaRecorder chunks and writes WebM/MP4"""
     
-    def __init__(self, recording_id: str, output_path: str):
+    def __init__(self, recording_id: str, output_path: str, mime_type: str = "video/webm"):
         self.recording_id = recording_id
         self.output_path = output_path
+        self.mime_type = mime_type
         self.is_recording = False
         self.chunk_count = 0
         self.start_time = time.time()
         
-        # File writer for WebM chunks
+        # File writer for video chunks
         self.output_file = None
         
     def start_recording(self):
         """Start recording"""
         self.is_recording = True
-        # Open file for writing WebM chunks
+        # Open file for writing video chunks (WebM or MP4)
         self.output_file = open(self.output_path, 'wb')
-        logger.info(f"Started WebSocket recording for {self.recording_id}")
+        logger.info(f"Started WebSocket recording for {self.recording_id} with MIME type: {self.mime_type}")
         
     def stop_recording(self):
         """Stop recording and save file"""
@@ -118,9 +119,14 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
             if message["type"] == "start-recording":
                 # Start new recording
                 recording_id = str(uuid.uuid4())
-                output_path = f"recordings/recording_{recording_id}.webm"  # Use WebM for MediaRecorder
                 
-                video_writer = WebSocketVideoWriter(recording_id, output_path)
+                # Get MIME type and file extension from frontend
+                mime_type = message.get("mime_type", "video/webm")
+                file_extension = message.get("file_extension", "webm")
+                
+                output_path = f"recordings/recording_{recording_id}.{file_extension}"
+                
+                video_writer = WebSocketVideoWriter(recording_id, output_path, mime_type)
                 video_writer.start_recording()
                 recording_writers[recording_id] = video_writer
                 
@@ -217,7 +223,16 @@ async def download_recording(recording_id: str):
     if file_size < 1024:  # Less than 1KB is likely corrupted
         raise HTTPException(status_code=409, detail="Recording file is corrupted or still being written")
     
-    return FileResponse(file_path, media_type="video/webm", filename=f"recording_{recording_id}.webm")
+    # Determine MIME type based on file extension
+    file_extension = os.path.splitext(file_path)[1].lower()
+    if file_extension == '.mp4':
+        media_type = "video/mp4"
+    elif file_extension == '.webm':
+        media_type = "video/webm"
+    else:
+        media_type = "video/webm"  # Default fallback
+    
+    return FileResponse(file_path, media_type=media_type, filename=f"recording_{recording_id}{file_extension}")
 
 if __name__ == "__main__":
     import uvicorn

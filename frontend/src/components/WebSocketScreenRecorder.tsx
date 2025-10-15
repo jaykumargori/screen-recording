@@ -146,16 +146,40 @@ const WebSocketScreenRecorder: React.FC = () => {
       // Store the new stream
       streamRef.current = stream
       
+      // Detect best MIME type for current browser
+      const getBestMimeType = () => {
+        const types = [
+          'video/webm;codecs=vp8,opus',  // Chrome, Firefox
+          'video/webm;codecs=vp9,opus',  // Chrome (better compression)
+          'video/mp4;codecs=h264,aac',   // Safari, Edge
+          'video/webm',                  // Fallback
+          'video/mp4'                    // Fallback
+        ]
+        
+        for (const type of types) {
+          if (MediaRecorder.isTypeSupported(type)) {
+            console.log(`Using MIME type: ${type}`)
+            return type
+          }
+        }
+        
+        console.warn('No supported MIME type found, using default')
+        return 'video/webm'
+      }
+      
+      const mimeType = getBestMimeType()
+      const fileExtension = mimeType.includes('mp4') ? 'mp4' : 'webm'
+      
       // Start recording on backend
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({
           type: 'start-recording',
-          client_id: newClientId
+          client_id: newClientId,
+          mime_type: mimeType,
+          file_extension: fileExtension
         }))
       }
       
-      // Create MediaRecorder for efficient streaming
-      const mimeType = 'video/webm;codecs=vp8,opus'
       const mediaRecorder = new MediaRecorder(stream, {
         mimeType: mimeType,
         videoBitsPerSecond: is3G ? 500000 : (isSlowNetwork ? 1000000 : 2000000) // 3G: 500kbps, Slow 4G: 1Mbps, Fast: 2Mbps
