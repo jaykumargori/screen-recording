@@ -24,6 +24,56 @@
   font-weight: 300;
 }
 
+.recorder-selector {
+  display: flex;
+  gap: 15px;
+  justify-content: center;
+  margin: 20px 0;
+}
+
+.recorder-selector button {
+  padding: 12px 24px;
+  border: 2px solid #61dafb;
+  background: transparent;
+  color: #61dafb;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 500;
+  transition: all 0.3s ease;
+  min-width: 200px;
+}
+
+.recorder-selector button:hover {
+  background: #61dafb;
+  color: #282c34;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.recorder-selector button.active {
+  background: #61dafb;
+  color: #282c34;
+  font-weight: bold;
+  box-shadow: 0 4px 12px rgba(97, 218, 251, 0.3);
+}
+
+.recorder-info {
+  margin: 15px 0;
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.recorder-info p {
+  margin: 0;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  display: inline-block;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
 main {
   display: flex;
   justify-content: center;

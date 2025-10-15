@@ -144,7 +144,22 @@ const ScreenRecorder: React.FC = () => {
       
       // Clean up any existing peer connection
       if (peerConnectionRef.current) {
-        // Clear keep-alive interval
+        // Clear all keep-alive intervals
+        if ((peerConnectionRef.current as any).healthCheckInterval) {
+          clearInterval((peerConnectionRef.current as any).healthCheckInterval)
+        }
+        if ((peerConnectionRef.current as any).iceRestartInterval) {
+          clearInterval((peerConnectionRef.current as any).iceRestartInterval)
+        }
+        if ((peerConnectionRef.current as any).continuousDataFlowInterval) {
+          clearInterval((peerConnectionRef.current as any).continuousDataFlowInterval)
+        }
+        if ((peerConnectionRef.current as any)._ultraKeepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._ultraKeepAliveInterval)
+        }
+        if ((peerConnectionRef.current as any)._aggressiveKeepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._aggressiveKeepAliveInterval)
+        }
         if ((peerConnectionRef.current as any)._keepAliveInterval) {
           clearInterval((peerConnectionRef.current as any)._keepAliveInterval)
         }
@@ -179,15 +194,17 @@ const ScreenRecorder: React.FC = () => {
       // Store the new stream
       streamRef.current = stream
       
-      // Create peer connection with TURN relay servers for 3G reliability
+      // Create peer connection with ULTRA-ROBUST 3G configuration
       const peerConnection = new RTCPeerConnection({
         iceServers: [
-          // STUN servers for initial connectivity
+          // Multiple STUN servers for initial connectivity
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' },
+          { urls: 'stun:stun3.l.google.com:19302' },
+          { urls: 'stun:stun4.l.google.com:19302' },
           
-          // FREE TURN servers from Open Relay Project (Metered.ca)
-          // These are public and free to use for testing
+          // Primary TURN servers (Metered.ca - Free)
           {
             urls: [
               'turn:a.relay.metered.ca:80',
@@ -198,6 +215,7 @@ const ScreenRecorder: React.FC = () => {
             username: 'openrelayproject',
             credential: 'openrelayproject'
           },
+          
           // Backup TURN servers
           {
             urls: [
@@ -206,12 +224,19 @@ const ScreenRecorder: React.FC = () => {
             ],
             username: 'openrelayproject',
             credential: 'openrelayproject'
+          },
+          
+          // Additional TURN servers for maximum reliability
+          {
+            urls: [
+              'turn:openrelay.metered.ca:80',
+              'turn:openrelay.metered.ca:80?transport=tcp',
+            ],
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
           }
-        ],
-        iceCandidatePoolSize: 10,
-        bundlePolicy: 'max-bundle',
-        rtcpMuxPolicy: 'require',
-        iceTransportPolicy: 'all'
+        ]
+        // Note: iceTransportPolicy removed to allow both direct and relay connections
       })
       
       peerConnectionRef.current = peerConnection
@@ -235,6 +260,8 @@ const ScreenRecorder: React.FC = () => {
             candidate: event.candidate,
             client_id: newClientId
           }))
+        } else if (!event.candidate) {
+          console.log('ICE gathering complete')
         }
       }
       
@@ -275,36 +302,63 @@ const ScreenRecorder: React.FC = () => {
         } else if (peerConnection.iceConnectionState === 'disconnected') {
           console.log('ICE connection disconnected, attempting to reconnect...')
           // The connection might recover, so we don't immediately stop
+        } else if (peerConnection.iceConnectionState === 'checking') {
+          console.log('🔄 ICE checking - gathering candidates...')
+        } else if (peerConnection.iceConnectionState === 'completed') {
+          console.log('✅ ICE gathering completed')
         }
       }
       
       // Monitor ICE gathering state
       peerConnection.onicegatheringstatechange = () => {
         console.log('ICE gathering state:', peerConnection.iceGatheringState)
+        if (peerConnection.iceGatheringState === 'complete') {
+          console.log('✅ ICE gathering complete')
+        }
       }
       
-      // Create data channel for keep-alive (similar to backend)
+      
+      
+      // Create ULTRA-AGGRESSIVE data channel for 3G keep-alive
       let dataChannel: RTCDataChannel | null = null
       try {
-        dataChannel = peerConnection.createDataChannel('keepalive', {
+        dataChannel = peerConnection.createDataChannel('ultra_keepalive', {
           ordered: false,
           maxRetransmits: 0
         })
-        console.log('Created data channel for keep-alive')
+        console.log('Created ULTRA-AGGRESSIVE data channel for 3G keep-alive')
         
         dataChannel.onopen = () => {
-          console.log('Data channel opened - starting keep-alive')
-          // Start keep-alive messages
-          const keepAliveInterval = setInterval(() => {
-            if (dataChannel && dataChannel.readyState === 'open') {
-              dataChannel.send(`k${Date.now()}`)
-            } else {
-              clearInterval(keepAliveInterval)
-            }
-          }, 1000) // Send keep-alive every second
+          console.log('Data channel opened - starting ULTRA-AGGRESSIVE keep-alive')
           
-          // Store interval for cleanup
-          ;(peerConnection as any)._keepAliveInterval = keepAliveInterval
+          // ULTRA-AGGRESSIVE keep-alive for 3G networks
+          const ultraKeepAliveInterval = setInterval(() => {
+            if (dataChannel && dataChannel.readyState === 'open') {
+              const timestamp = Date.now()
+              dataChannel.send(`ultra_k${timestamp}`)
+              dataChannel.send(`ping_${timestamp}`)
+              dataChannel.send(`heartbeat_${timestamp}`)
+              dataChannel.send(`consent_renewal_${timestamp}`)
+            } else {
+              clearInterval(ultraKeepAliveInterval)
+            }
+          }, 25) // Send every 25ms for 3G reliability
+          
+          // Additional aggressive keep-alive
+          const aggressiveKeepAliveInterval = setInterval(() => {
+            if (dataChannel && dataChannel.readyState === 'open') {
+              const timestamp = Date.now()
+              dataChannel.send(`aggressive_${timestamp}`)
+              dataChannel.send(`keepalive_${timestamp}`)
+              dataChannel.send(`ice_keepalive_${timestamp}`)
+            } else {
+              clearInterval(aggressiveKeepAliveInterval)
+            }
+          }, 50) // Send every 50ms
+          
+          // Store intervals for cleanup
+          ;(peerConnection as any)._ultraKeepAliveInterval = ultraKeepAliveInterval
+          ;(peerConnection as any)._aggressiveKeepAliveInterval = aggressiveKeepAliveInterval
         }
         
         dataChannel.onerror = (error) => {
@@ -378,20 +432,63 @@ const ScreenRecorder: React.FC = () => {
             stopScreenCapture()
             clearInterval(healthCheckInterval)
           } else if (peerConnection && peerConnection.connectionState === 'disconnected') {
-            console.log('Connection disconnected, checking for recovery...')
-            // Give it 10 seconds to recover
+            console.log('Connection disconnected, attempting ICE restart...')
+            // Try ICE restart immediately
+            try {
+              peerConnection.createOffer().then(offer => {
+                peerConnection.setLocalDescription(offer)
+                console.log('ICE restart initiated from frontend')
+              })
+            } catch (error) {
+              console.error('ICE restart failed:', error)
+            }
+            
+            // Give it 5 seconds to recover
             setTimeout(() => {
               if (peerConnection && peerConnection.connectionState === 'disconnected') {
                 console.log('Connection did not recover, stopping recording...')
                 stopScreenCapture()
                 clearInterval(healthCheckInterval)
               }
-            }, 10000)
+            }, 5000)
           }
-        }, is3G ? 2000 : 5000) // Check every 2 seconds for 3G, 5 seconds for others
+        }, is3G ? 1000 : 3000) // Check every 1 second for 3G, 3 seconds for others
         
         // Store the health check interval for cleanup
         ;(peerConnection as any).healthCheckInterval = healthCheckInterval
+        
+        // Proactive ICE restart for 3G networks
+        const iceRestartInterval = setInterval(() => {
+          if (peerConnection && peerConnection.connectionState === 'connected') {
+            try {
+              peerConnection.createOffer().then(offer => {
+                peerConnection.setLocalDescription(offer)
+                console.log('Proactive ICE restart for 3G reliability')
+              })
+            } catch (error) {
+              console.error('Proactive ICE restart failed:', error)
+            }
+          }
+        }, is3G ? 3000 : 10000) // Every 3 seconds for 3G, 10 seconds for others
+        
+        // Store the ICE restart interval for cleanup
+        ;(peerConnection as any).iceRestartInterval = iceRestartInterval
+        
+        // Continuous data flow for 3G networks
+        const continuousDataFlowInterval = setInterval(() => {
+          if (dataChannel && dataChannel.readyState === 'open') {
+            const timestamp = Date.now()
+            // Send burst of messages every 200ms
+            for (let i = 0; i < 5; i++) {
+              dataChannel.send(`continuous_${timestamp}_${i}`)
+              dataChannel.send(`flow_${timestamp}_${i}`)
+              dataChannel.send(`consent_${timestamp}_${i}`)
+            }
+          }
+        }, is3G ? 200 : 500) // Every 200ms for 3G, 500ms for others
+        
+        // Store the continuous data flow interval for cleanup
+        ;(peerConnection as any).continuousDataFlowInterval = continuousDataFlowInterval
       })
       
     } catch (error) {
@@ -424,9 +521,24 @@ const ScreenRecorder: React.FC = () => {
       
       // Close peer connection
       if (peerConnectionRef.current) {
-        // Clear health check interval if it exists
+        // Clear all intervals
         if ((peerConnectionRef.current as any).healthCheckInterval) {
           clearInterval((peerConnectionRef.current as any).healthCheckInterval)
+        }
+        if ((peerConnectionRef.current as any).iceRestartInterval) {
+          clearInterval((peerConnectionRef.current as any).iceRestartInterval)
+        }
+        if ((peerConnectionRef.current as any).continuousDataFlowInterval) {
+          clearInterval((peerConnectionRef.current as any).continuousDataFlowInterval)
+        }
+        if ((peerConnectionRef.current as any)._ultraKeepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._ultraKeepAliveInterval)
+        }
+        if ((peerConnectionRef.current as any)._aggressiveKeepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._aggressiveKeepAliveInterval)
+        }
+        if ((peerConnectionRef.current as any)._keepAliveInterval) {
+          clearInterval((peerConnectionRef.current as any)._keepAliveInterval)
         }
         peerConnectionRef.current.close()
         peerConnectionRef.current = null
